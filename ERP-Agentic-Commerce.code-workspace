@@ -1,0 +1,8 @@
+﻿{
+    "folders": [
+        { "path": "mcp-server" },
+        { "path": "backend" },
+        { "path": "frontend" }
+    ],
+    "settings": {}
+}
