@@ -1,23 +1,27 @@
 """Invoicing and Commercial Records MCP Tool implementation."""
 
-from typing import Any, Dict, Optional
-from mcp.server.mcpserver import MCPServer as FastMCP
+from typing import Any, Dict, List, Optional
+
+try:
+    from mcp.server.mcpserver import MCPServer as FastMCP
+except ImportError:
+    try:
+        from mcp.server.fastmcp import FastMCP
+    except ImportError:
+        from mcp.server import FastMCP
 
 from services.erp_client import erp_client, ERPClientError
 from tools.schemas import InvoiceAction
 
 
 def register_invoice_tools(mcp: FastMCP) -> None:
-    """Register the top-level ``invoice_tool`` with the MCP instance.
-
-    Call this during server startup after creating the ``FastMCP`` object.
-    """
-    # Decorate the already-defined ``invoice_tool`` with the MCP tool registry.
+    """Register the top-level ``invoice_tool`` with the MCP instance."""
     mcp.tool(
         name="invoice_tool",
         description=(
-            "Query and inspect sales invoices, payment statuses, and line-item details from the ERP system. "
-            "Supports actions: 'list_invoices', 'get_invoice', 'get_invoice_pdf_url', 'filter_by_status'."
+            "Query, create, and update sales invoices, payment statuses, and line items in the ERP system. "
+            "Supports actions: 'list_invoices', 'get_invoice', 'get_invoice_pdf_url', "
+            "'unpaid_invoices', 'filter_by_status', 'create_invoice', 'mark_paid', 'update_status'."
         ),
     )(invoice_tool)
 
@@ -27,30 +31,29 @@ async def invoice_tool(
     invoice_id: Optional[int] = None,
     status: Optional[str] = None,
     customer_name: Optional[str] = None,
+    customer_email: Optional[str] = None,
+    items: Optional[List[Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Perform invoice operations on the ERP backend.
 
     Args:
-        action: Action to perform ('list_invoices', 'get_invoice', 'get_invoice_pdf_url', 'filter_by_status').
-        invoice_id: Integer ID of invoice (required for 'get_invoice' and 'get_invoice_pdf_url').
-        status: Payment status filter ('paid' or 'unpaid').
-        customer_name: Optional customer name keyword to filter by.
+        action: Action to perform ('list_invoices', 'get_invoice', 'get_invoice_pdf_url',
+                'unpaid_invoices', 'filter_by_status', 'create_invoice', 'mark_paid', 'update_status').
+        invoice_id: Integer ID of invoice (required for single-invoice actions).
+        status: Payment status filter or target status ('paid', 'unpaid', 'cancelled').
+        customer_name: Customer name for filtering or creating an invoice.
+        customer_email: Optional customer email when creating an invoice.
+        items: List of line items `[{'product_id': int, 'quantity': int}]` for 'create_invoice'.
     """
     try:
         action_norm = action.strip().lower()
 
-        # -------------------------------------------------------------
-        # Action: get_invoice
-        # -------------------------------------------------------------
         if action_norm == InvoiceAction.GET_INVOICE:
             if invoice_id is None:
                 return {"success": False, "error": "Argument 'invoice_id' is required for action 'get_invoice'."}
             invoice = await erp_client.get_invoice(invoice_id)
             return {"success": True, "action": action_norm, "invoice": invoice}
 
-        # -------------------------------------------------------------
-        # Action: get_invoice_pdf_url
-        # -------------------------------------------------------------
         elif action_norm == InvoiceAction.GET_INVOICE_PDF_URL:
             if invoice_id is None:
                 return {"success": False, "error": "Argument 'invoice_id' is required for action 'get_invoice_pdf_url'."}
@@ -66,12 +69,37 @@ async def invoice_tool(
                 "pdf_url": pdf_url,
             }
 
-        # -------------------------------------------------------------
-        # Action: unpaid_invoices (shortcut for filter_by_status='unpaid')
-        # -------------------------------------------------------------
+        elif action_norm == InvoiceAction.CREATE_INVOICE:
+            if not customer_name or not items:
+                return {
+                    "success": False,
+                    "error": "Arguments 'customer_name' and non-empty 'items' are required for 'create_invoice'.",
+                }
+            invoice = await erp_client.create_invoice(
+                customer_name=customer_name,
+                customer_email=customer_email,
+                items=items,
+                status=status or "unpaid",
+                source="erp",
+            )
+            return {"success": True, "action": action_norm, "invoice": invoice}
+
+        elif action_norm in (InvoiceAction.MARK_PAID, InvoiceAction.UPDATE_STATUS):
+            if invoice_id is None:
+                return {"success": False, "error": f"Argument 'invoice_id' is required for '{action_norm}'."}
+            target_status = "paid" if action_norm == InvoiceAction.MARK_PAID else (status or "").strip().lower()
+            if not target_status:
+                return {"success": False, "error": "Argument 'status' is required for 'update_status'."}
+            updated = await erp_client.update_invoice_status(invoice_id, status=target_status)
+            return {"success": True, "action": action_norm, "invoice": updated}
+
         elif action_norm == InvoiceAction.UNPAID_INVOICES:
             invoices = await erp_client.get_invoices()
-            filtered = [inv for inv in invoices if (inv.get("status") or inv.get("payment_status") or "").strip().lower() == "unpaid"]
+            filtered = [
+                inv
+                for inv in invoices
+                if (inv.get("status") or inv.get("payment_status") or "").strip().lower() == "unpaid"
+            ]
             total_val = sum(float(inv.get("total_amount", 0)) for inv in filtered)
             return {
                 "success": True,
@@ -82,17 +110,25 @@ async def invoice_tool(
                 "invoices": filtered,
             }
 
-        # -------------------------------------------------------------
-        # Action: filter_by_status
-        # -------------------------------------------------------------
         elif action_norm == InvoiceAction.FILTER_BY_STATUS:
             if not status:
-                return {"success": False, "error": "Argument 'status' (e.g., 'paid' or 'unpaid') is required for action 'filter_by_status'."}
+                return {
+                    "success": False,
+                    "error": "Argument 'status' (e.g., 'paid' or 'unpaid') is required for action 'filter_by_status'.",
+                }
             target_status = status.strip().lower()
             invoices = await erp_client.get_invoices()
-            filtered = [inv for inv in invoices if (inv.get("status") or inv.get("payment_status") or "").strip().lower() == target_status]
+            filtered = [
+                inv
+                for inv in invoices
+                if (inv.get("status") or inv.get("payment_status") or "").strip().lower() == target_status
+            ]
             if not filtered:
-                return {"success": False, "action": action_norm, "error": f"No invoices found with status '{target_status}'."}
+                return {
+                    "success": False,
+                    "action": action_norm,
+                    "error": f"No invoices found with status '{target_status}'.",
+                }
             total_val = sum(float(inv.get("total_amount", 0)) for inv in filtered)
             return {
                 "success": True,
@@ -103,9 +139,6 @@ async def invoice_tool(
                 "invoices": filtered,
             }
 
-        # -------------------------------------------------------------
-        # Action: list_invoices (Default / Fallback)
-        # -------------------------------------------------------------
         elif action_norm == InvoiceAction.LIST_INVOICES:
             invoices = await erp_client.get_invoices()
 

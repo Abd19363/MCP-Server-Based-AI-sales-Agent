@@ -76,6 +76,19 @@ export default function ChatMessage({ role, content }) {
                 </blockquote>
               );
             },
+            a({ href, children }) {
+              const isExternal = typeof href === "string" && /^https?:\/\//i.test(href);
+              return (
+                <a
+                  href={href}
+                  target={isExternal ? "_blank" : undefined}
+                  rel={isExternal ? "noopener noreferrer" : undefined}
+                  className="text-[#4edea3] underline font-medium hover:text-[#6ee7b7]"
+                >
+                  {children}
+                </a>
+              );
+            },
             code({ node, inline, className, children, ...props }) {
               return !inline ? (
                 <pre className="bg-[#091524] p-3 rounded-xl border border-[#1e3146] overflow-x-auto my-2 text-xs">

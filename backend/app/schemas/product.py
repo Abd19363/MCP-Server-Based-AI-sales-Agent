@@ -3,10 +3,6 @@ from decimal import Decimal
 from pydantic import BaseModel, Field, ConfigDict
 
 
-# =========================================================
-# CREATE PRODUCT
-# =========================================================
-
 class ProductCreate(BaseModel):
 
     name: str = Field(
@@ -49,10 +45,12 @@ class ProductCreate(BaseModel):
 
     supplier_id: int | None = None
 
+    barcode: str | None = Field(default=None, max_length=100)
+    sku: str | None = Field(default=None, max_length=100)
+    shopify_product_id: int | None = None
+    shopify_variant_id: int | None = None
+    shopify_inventory_item_id: int | None = None
 
-# =========================================================
-# UPDATE PRODUCT
-# =========================================================
 
 class ProductUpdate(BaseModel):
 
@@ -100,10 +98,12 @@ class ProductUpdate(BaseModel):
 
     supplier_id: int | None = None
 
+    barcode: str | None = Field(default=None, max_length=100)
+    sku: str | None = Field(default=None, max_length=100)
+    shopify_product_id: int | None = None
+    shopify_variant_id: int | None = None
+    shopify_inventory_item_id: int | None = None
 
-# =========================================================
-# PRODUCT RESPONSE
-# =========================================================
 
 class ProductResponse(BaseModel):
 
@@ -120,9 +120,14 @@ class ProductResponse(BaseModel):
     sale_price: Decimal
 
     supplier_id: int | None = None
+    barcode: str | None = None
+    sku: str | None = None
+    shopify_product_id: int | None = None
+    shopify_variant_id: int | None = None
+    shopify_inventory_item_id: int | None = None
 
     thumbnail_url: str | None = None
 
     model_config = ConfigDict(
-        from_attributes = True
+        from_attributes=True
     )

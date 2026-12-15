@@ -4,10 +4,6 @@ from decimal import Decimal
 from pydantic import BaseModel, Field, ConfigDict
 
 
-# ==========================================
-# INVOICE ITEM REQUEST
-# ==========================================
-
 class InvoiceItemCreate(BaseModel):
 
     product_id: int
@@ -16,10 +12,6 @@ class InvoiceItemCreate(BaseModel):
         gt=0
     )
 
-
-# ==========================================
-# CREATE INVOICE REQUEST
-# ==========================================
 
 class InvoiceCreate(BaseModel):
 
@@ -33,10 +25,12 @@ class InvoiceCreate(BaseModel):
         min_length=1
     )
 
+    shopify_draft_order_id: int | None = None
+    shopify_order_id: int | None = None
+    checkout_url: str | None = None
+    source: str = "erp"
+    deduct_stock: bool = True
 
-# ==========================================
-# UPDATE INVOICE REQUEST
-# ==========================================
 
 class InvoiceUpdate(BaseModel):
 
@@ -48,10 +42,10 @@ class InvoiceUpdate(BaseModel):
 
     items: list[InvoiceItemCreate] | None = None
 
+    shopify_draft_order_id: int | None = None
+    shopify_order_id: int | None = None
+    checkout_url: str | None = None
 
-# ==========================================
-# INVOICE ITEM RESPONSE
-# ==========================================
 
 class InvoiceItemResponse(BaseModel):
 
@@ -74,13 +68,9 @@ class InvoiceItemResponse(BaseModel):
     subtotal: Decimal
 
     model_config = ConfigDict(
-        from_attributes = True
+        from_attributes=True
     )
 
-
-# ==========================================
-# INVOICE RESPONSE
-# ==========================================
 
 class InvoiceResponse(BaseModel):
 
@@ -94,12 +84,15 @@ class InvoiceResponse(BaseModel):
 
     status: str
 
+    shopify_draft_order_id: int | None = None
+    shopify_order_id: int | None = None
+    checkout_url: str | None = None
+    source: str = "erp"
+
     created_at: datetime
 
     items: list[InvoiceItemResponse]
 
     model_config = ConfigDict(
-        from_attributes = True
+        from_attributes=True
     )
-
-     

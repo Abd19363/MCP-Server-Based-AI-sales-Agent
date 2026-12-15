@@ -1,19 +1,16 @@
-// SuggestedQuestions.jsx – hard‑coded cards for Phase 3 MCP tools
+// SuggestedQuestions.jsx – prompt chips covering ERP queries + Agentic Commerce flows
 "use client";
 
 import React from "react";
 
-/**
- * Props:
- *   - onSelect: function(message:string) – called when a card is clicked
- */
 export default function SuggestedQuestions({ onSelect }) {
   const suggestions = [
     "Show all products",
-    "Find products with low stock",
+    "I need something waterproof for a muddy mountain festival",
+    "Show Shopify store products",
+    "Sync Shopify to ERP",
+    "View my cart",
     "Show recent invoices",
-    "Find customer information",
-    "Check product availability",
   ];
 
   return (
@@ -30,4 +27,3 @@ export default function SuggestedQuestions({ onSelect }) {
     </div>
   );
 }
-

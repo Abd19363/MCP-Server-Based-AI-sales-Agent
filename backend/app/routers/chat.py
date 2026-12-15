@@ -11,7 +11,8 @@ from app.models.product import Product
 from app.models.invoice import Invoice
 from app.models.supplier import Supplier
 
-from app.services import ai_audit_service
+from app.services import ai_audit_service, gemini_service
+from app.services.mcp_client import MCPClientWrapper
 
 router = APIRouter(prefix="/api", tags=["Chat"])
 
@@ -233,6 +234,35 @@ def format_sales_summary(invoices: list) -> str:
 # GEMINI GENERATIVE LLM INTEGRATION
 # ======================================================================
 
+def _active_products_query(db: Session):
+    """Return a query for active (non-archived) ERP products."""
+    return db.query(Product).filter(Product.is_archived.is_(False))
+
+
+def _compute_data_version(db: Session) -> str:
+    """Compute a lightweight live ERP state signature so cache auto-invalidates on DB changes."""
+    p_stats = (
+        db.query(
+            func.count(Product.id),
+            func.coalesce(func.sum(Product.quantity), 0),
+            func.coalesce(func.sum(Product.sale_price), 0),
+            func.coalesce(func.max(Product.id), 0),
+        )
+        .filter(Product.is_archived.is_(False))
+        .one()
+    )
+    i_stats = db.query(
+        func.count(Invoice.id),
+        func.coalesce(func.sum(Invoice.total_amount), 0),
+        func.coalesce(func.max(Invoice.id), 0),
+    ).one()
+    s_count = db.query(func.count(Supplier.id)).scalar() or 0
+    return (
+        f"p:{p_stats[0]}:{p_stats[1]}:{float(p_stats[2]):.2f}:{p_stats[3]}|"
+        f"i:{i_stats[0]}:{float(i_stats[1]):.2f}:{i_stats[2]}|s:{s_count}"
+    )
+
+
 def call_gemini_llm(user_message: str, db: Session, api_key: str) -> str:
     """Call Google Gemini with live ERP database context and strict compact modal instructions."""
     try:
@@ -241,7 +271,7 @@ def call_gemini_llm(user_message: str, db: Session, api_key: str) -> str:
         raise RuntimeError("Google GenAI package is not available. Falling back to local engine.") from e    
 
     # Gather live context from ERP database
-    products = db.query(Product).all()
+    products = _active_products_query(db).all()
     invoices = db.query(Invoice).order_by(desc(Invoice.id)).all()
     suppliers = db.query(Supplier).all()
 
@@ -337,7 +367,7 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
     """
 
     # Pre-fetch system entities for high-priority matching
-    all_products = db.query(Product).all()
+    all_products = _active_products_query(db).all()
     all_invoices = db.query(Invoice).order_by(desc(Invoice.id)).all()
     all_suppliers = db.query(Supplier).all()
 
@@ -460,7 +490,7 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
 
     if m_stock_eq:
         exact_val = int(m_stock_eq.group(1))
-        matched = db.query(Product).filter(Product.quantity == exact_val).order_by(asc(Product.name)).all()
+        matched = _active_products_query(db).filter(Product.quantity == exact_val).order_by(asc(Product.name)).all()
         if not matched:
             return (
                 f"\U0001f50d **Stock Query (Quantity = {exact_val}):** No products currently have exactly **{exact_val} units** in stock.\n\n"
@@ -484,9 +514,9 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
 
     if m_stock_lt:
         threshold = int(m_stock_lt.group(1))
-        matched = db.query(Product).filter(Product.quantity < threshold).order_by(asc(Product.quantity)).all()
+        matched = _active_products_query(db).filter(Product.quantity < threshold).order_by(asc(Product.quantity)).all()
         if not matched:
-            min_prod = db.query(Product).order_by(asc(Product.quantity)).first()
+            min_prod = _active_products_query(db).order_by(asc(Product.quantity)).first()
             min_stock = min_prod.quantity if min_prod else 0
             return (
                 f"🔍 **Stock Query (Quantity < {threshold}):** No products currently have stock less than {threshold} units.\n\n"
@@ -511,7 +541,7 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
 
     if m_stock_gt:
         threshold = int(m_stock_gt.group(1))
-        matched = db.query(Product).filter(Product.quantity > threshold).order_by(desc(Product.quantity)).all()
+        matched = _active_products_query(db).filter(Product.quantity > threshold).order_by(desc(Product.quantity)).all()
         if not matched:
             return f"🔍 **Stock Query (Quantity > {threshold}):** No products found with stock exceeding {threshold} units.\n\n👉 [Browse Inventory](/Inventory)"
         return format_products(matched, format_style, f"📦 **Products With Stock Over {threshold} Units ({len(matched)} matches):**")
@@ -528,7 +558,7 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
         )
     if m_stock_gte:
         threshold = int(m_stock_gte.group(1))
-        matched = db.query(Product).filter(Product.quantity >= threshold).order_by(desc(Product.quantity)).all()
+        matched = _active_products_query(db).filter(Product.quantity >= threshold).order_by(desc(Product.quantity)).all()
         if not matched:
             return f"\U0001f50d **Stock Query (Quantity >= {threshold}):** No products found with at least {threshold} units.\n\n\U0001f449 [Browse Inventory](/Inventory)"
         return format_products(matched, format_style, f"\U0001f4e6 **Products With Stock \u2265 {threshold} Units ({len(matched)} matches):**")
@@ -544,7 +574,7 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
         )
     if m_stock_lte:
         threshold = int(m_stock_lte.group(1))
-        matched = db.query(Product).filter(Product.quantity <= threshold).order_by(asc(Product.quantity)).all()
+        matched = _active_products_query(db).filter(Product.quantity <= threshold).order_by(asc(Product.quantity)).all()
         if not matched:
             return f"\U0001f50d **Stock Query (Quantity <= {threshold}):** No products found with at most {threshold} units.\n\n\U0001f449 [Browse Inventory](/Inventory)"
         return format_products(matched, format_style, f"\U0001f4e6 **Products With Stock \u2264 {threshold} Units ({len(matched)} matches):**")
@@ -566,39 +596,39 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
     if m_stock_btw:
         low = int(m_stock_btw.group(1))
         high = int(m_stock_btw.group(2))
-        matched = db.query(Product).filter(Product.quantity >= low, Product.quantity <= high).order_by(asc(Product.quantity)).all()
+        matched = _active_products_query(db).filter(Product.quantity >= low, Product.quantity <= high).order_by(asc(Product.quantity)).all()
         if not matched:
             return f"🔍 **Stock Query ({low} - {high} units):** No products found in this stock range.\n\n👉 [View Inventory](/Inventory)"
         return format_products(matched, format_style, f"📦 **Products With Stock Between {low} and {high} Units ({len(matched)} matches):**")
 
     # 1D. Stock Extremes: Lowest / Highest Stock
     if any(k in user_msg for k in ["lowest stock", "least stock", "minimum stock", "smallest stock"]):
-        prod = db.query(Product).order_by(asc(Product.quantity)).first()
+        prod = _active_products_query(db).order_by(asc(Product.quantity)).first()
         if prod:
             return f"⚠️ **Lowest Stock Item:** **{prod.name}** has only **{prod.quantity} units** remaining (Category: *{prod.category or 'General'}*).\n\n👉 [Restock Item](/Inventory/Edit/{prod.id})"
 
     if any(k in user_msg for k in ["highest stock", "most stock", "maximum stock", "largest stock"]):
-        prod = db.query(Product).order_by(desc(Product.quantity)).first()
+        prod = _active_products_query(db).order_by(desc(Product.quantity)).first()
         if prod:
             return f"📦 **Highest Stock Item:** **{prod.name}** has the largest inventory with **{prod.quantity} units** on hand.\n\n👉 [View Inventory](/Inventory)"
 
     # 1E. Low Stock / Out of Stock / Stock Alert
     if any(k in user_msg for k in ["out of stock", "zero stock", "no stock", "stock out"]):
-        out_items = db.query(Product).filter(Product.quantity == 0).order_by(asc(Product.name)).all()
+        out_items = _active_products_query(db).filter(Product.quantity == 0).order_by(asc(Product.name)).all()
         if not out_items:
             return "✅ **No Out of Stock Items:** All products currently have inventory available.\n\n👉 [Inventory Dashboard](/Inventory)"
         return format_products(out_items, format_style, f"🔴 **Out of Stock Products ({len(out_items)} items):**")
 
     if any(k in user_msg for k in ["low stock", "stock alert", "reorder", "running low"]):
         threshold = 10
-        low_items = db.query(Product).filter(Product.quantity <= threshold).order_by(asc(Product.quantity)).all()
+        low_items = _active_products_query(db).filter(Product.quantity <= threshold).order_by(asc(Product.quantity)).all()
         if not low_items:
             return "✅ **Stock Level Healthy:** All products currently have comfortable stock (> 10 units).\n\n👉 [Inventory Dashboard](/Inventory)"
         return format_products(low_items, format_style, f"⚠️ **Low Stock Alert (Stock ≤ {threshold} units):**")
 
     # 1F. Product Availability / In-Stock
     if any(k in user_msg for k in ["available products", "in stock", "availability", "available items"]):
-        in_stock = db.query(Product).filter(Product.quantity > 0).all()
+        in_stock = _active_products_query(db).filter(Product.quantity > 0).all()
         return format_products(in_stock, format_style, f"📋 **Available Inventory ({len(in_stock)} In-Stock Items):**")
 
     # ------------------------------------------------------------------
@@ -623,7 +653,7 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
         if m_price_btw:
             low = float(m_price_btw.group(1).replace(",", ""))
             high = float(m_price_btw.group(2).replace(",", ""))
-            matched = db.query(Product).filter(Product.sale_price >= low, Product.sale_price <= high).all()
+            matched = _active_products_query(db).filter(Product.sale_price >= low, Product.sale_price <= high).all()
             if not matched:
                 return f"🔍 **Price Range (${low:,.2f} - ${high:,.2f}):** No products found in this price bracket.\n\n👉 [View Inventory](/Inventory)"
             return format_products(matched, format_style, f"🏷️ **Products Priced Between ${low:,.2f} and ${high:,.2f} ({len(matched)}):**")
@@ -644,9 +674,9 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
 
         if m_price_lt:
             target = float(m_price_lt.group(1).replace(",", ""))
-            matched = db.query(Product).filter(Product.sale_price < target).order_by(asc(Product.sale_price)).all()
+            matched = _active_products_query(db).filter(Product.sale_price < target).order_by(asc(Product.sale_price)).all()
             if not matched:
-                min_prod = db.query(Product).order_by(asc(Product.sale_price)).first()
+                min_prod = _active_products_query(db).order_by(asc(Product.sale_price)).first()
                 min_val = f"${float(min_prod.sale_price):,.2f}" if min_prod else "$0.00"
                 return (
                     f"🔍 **Price Query (< ${target:,.2f}):** No products currently priced under **${target:,.2f}**.\n\n"
@@ -671,14 +701,14 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
 
         if m_price_gt:
             target = float(m_price_gt.group(1).replace(",", ""))
-            matched = db.query(Product).filter(Product.sale_price > target).order_by(desc(Product.sale_price)).all()
+            matched = _active_products_query(db).filter(Product.sale_price > target).order_by(desc(Product.sale_price)).all()
             if not matched:
                 return f"🔍 **Price Query (> ${target:,.2f}):** No products priced above **${target:,.2f}**.\n\n👉 [Browse Inventory](/Inventory)"
             return format_products(matched, format_style, f"🏷️ **Products Priced Above ${target:,.2f} ({len(matched)} items):**")
 
     # 2D. Price Extremes: Cheapest / Most Expensive
     if any(k in user_msg for k in ["cheapest", "lowest price", "least expensive", "minimum price"]):
-        prod = db.query(Product).order_by(asc(Product.sale_price)).first()
+        prod = _active_products_query(db).order_by(asc(Product.sale_price)).first()
         if prod:
             return (
                 f"🏷️ **Cheapest Product:** **{prod.name}**\n\n"
@@ -688,7 +718,7 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
             )
 
     if any(k in user_msg for k in ["most expensive", "highest price", "costliest", "maximum price"]):
-        prod = db.query(Product).order_by(desc(Product.sale_price)).first()
+        prod = _active_products_query(db).order_by(desc(Product.sale_price)).first()
         if prod:
             return (
                 f"💎 **Most Expensive Product:** **{prod.name}**\n\n"
@@ -835,13 +865,19 @@ def chat_endpoint(payload: dict, db: Session = Depends(get_db)):
     # ── Detect query intent label for audit log ───────────────────────────
     def _detect_action(msg: str) -> str:
         m = msg.lower()
+        if any(k in m for k in ["buy", "purchase", "checkout", "cart", "order"]):
+            return "COMMERCE_CHECKOUT"
+        if any(k in m for k in ["sync", "synchronize", "synchronise", "reconcile", "shopify"]):
+            return "COMMERCE_SYNC"
+        if any(k in m for k in ["need something", "looking for", "recommend", "waterproof", "semantic", "suggest"]):
+            return "SEMANTIC_SEARCH"
         if any(k in m for k in ["stock", "quantity", "qty", "units", "inventory", "low stock"]):
             return "INVENTORY_QUERY"
         if any(k in m for k in ["price", "cost", "rate", "sale price", "retail"]):
             return "PRICE_QUERY"
         if any(k in m for k in ["invoice", "billing", "payment", "paid", "unpaid"]):
             return "INVOICE_QUERY"
-        if any(k in m for k in ["customer", "client", "balance", "who owes"]):
+        if any(k in m for k in ["customer", "client", "balance", "who owes", "profile"]):
             return "CUSTOMER_QUERY"
         if any(k in m for k in ["supplier", "vendor"]):
             return "SUPPLIER_QUERY"
@@ -850,49 +886,109 @@ def chat_endpoint(payload: dict, db: Session = Depends(get_db)):
         return "GENERAL_QUERY"
 
     action   = _detect_action(raw_msg)
-    mcp_tool = None   # populated if Gemini or NLP identifies a specific tool
+    mcp_tool = None
 
-    # Derive MCP tool name from intent
     _TOOL_MAP = {
-        "INVENTORY_QUERY": "inventory_tool",
-        "PRICE_QUERY":     "inventory_tool",
-        "INVOICE_QUERY":   "invoice_tool",
-        "CUSTOMER_QUERY":  "customer_tool",
-        "SUPPLIER_QUERY":  "supplier_tool",
-        "ANALYTICS_QUERY": "analytics_tool",
-        "GENERAL_QUERY":   None,
+        "COMMERCE_CHECKOUT": "execute_preconfigured_order",
+        "COMMERCE_SYNC":     "sync_erp_to_shopify",
+        "SEMANTIC_SEARCH":   "semantic_product_search",
+        "INVENTORY_QUERY":   "inventory_tool",
+        "PRICE_QUERY":       "inventory_tool",
+        "INVOICE_QUERY":     "invoice_tool",
+        "CUSTOMER_QUERY":    "customer_tool",
+        "SUPPLIER_QUERY":    "supplier_tool",
+        "ANALYTICS_QUERY":   "sales_analytics_tool",
+        "GENERAL_QUERY":     None,
     }
     mcp_tool = _TOOL_MAP.get(action)
 
-    # ── STEP 1: Semantic cache check ─────────────────────────────────────
-    cache_res = ai_audit_service.cache_lookup(raw_msg, action=action)
-    if cache_res.hit:
-        latency_ms = int((time.time() - t_start) * 1000)
-        tool_to_log = cache_res.mcp_tool or mcp_tool
-        action_to_log = cache_res.action or action
-        ai_audit_service.log_interaction(
-            query=raw_msg,
-            action=action_to_log,
-            mcp_tool=tool_to_log,
-            engine="cache",
-            input_tokens=0,
-            output_tokens=0,
-            cached_tokens=0,
-            cost_usd=0.0,
-            latency_ms=latency_ms,
-            cache_status="HIT",
-        )
-        return {"content": cache_res.response, "cache_status": "HIT"}
+    is_transactional_or_live = action in ("COMMERCE_CHECKOUT", "COMMERCE_SYNC", "SEMANTIC_SEARCH")
 
-    # ── STEP 2: Gemini LLM path ───────────────────────────────────────────
+    # ── STEP 1: Semantic cache check (bypassed for mutable commerce flows) ─
+    if not is_transactional_or_live:
+        ai_audit_service.ensure_fresh_cache(_compute_data_version(db))
+        cache_res = ai_audit_service.cache_lookup(raw_msg, action=action)
+        if cache_res.hit:
+            latency_ms = int((time.time() - t_start) * 1000)
+            tool_to_log = cache_res.mcp_tool or mcp_tool
+            action_to_log = cache_res.action or action
+            ai_audit_service.log_interaction(
+                query=raw_msg,
+                action=action_to_log,
+                mcp_tool=tool_to_log,
+                engine="cache",
+                input_tokens=0,
+                output_tokens=0,
+                cached_tokens=0,
+                cost_usd=0.0,
+                latency_ms=latency_ms,
+                cache_status="HIT",
+            )
+            return {"content": cache_res.response, "cache_status": "HIT"}
+
+    # ── STEP 2: Gemini + Live MCP Function-Calling Bridge ─────────────────
     gemini_key = os.getenv("GEMINI_API_KEY") or os.getenv("GOOGLE_API_KEY")
+    if gemini_key and os.getenv("TESTING") != "True" and MCPClientWrapper.is_available():
+        try:
+            ai_reply, tool_calls_log, usage = gemini_service.generate_response_sync(
+                raw_msg, api_key=gemini_key
+            )
+            if ai_reply:
+                latency_ms = int((time.time() - t_start) * 1000)
+                used_tool = tool_calls_log[-1]["name"] if tool_calls_log else mcp_tool
+                if not is_transactional_or_live:
+                    ai_audit_service.cache_store(raw_msg, ai_reply, action=action, mcp_tool=used_tool)
+                ai_audit_service.log_interaction(
+                    query=raw_msg,
+                    action=action,
+                    mcp_tool=used_tool,
+                    engine="gemini",
+                    input_tokens=usage["input_tokens"],
+                    output_tokens=usage["output_tokens"],
+                    cached_tokens=usage["cached_tokens"],
+                    cost_usd=usage["cost_usd"],
+                    latency_ms=latency_ms,
+                    cache_status="MISS",
+                )
+                return {
+                    "content": ai_reply,
+                    "cache_status": "MISS",
+                    "tool_calls": tool_calls_log,
+                }
+        except Exception as e:
+            print(f"⚠️ Gemini + MCP call failed: {e}. Falling back.")
+
+    # ── STEP 3: Direct MCP Server Commerce Dispatcher (offline / fallback) ─
+    if is_transactional_or_live and os.getenv("TESTING") != "True" and MCPClientWrapper.is_available():
+        try:
+            mcp_res = MCPClientWrapper.call_chat_sync(raw_msg)
+            formatted = _format_mcp_commerce_response(mcp_res)
+            if formatted:
+                latency_ms = int((time.time() - t_start) * 1000)
+                ai_audit_service.log_interaction(
+                    query=raw_msg,
+                    action=action,
+                    mcp_tool=mcp_tool,
+                    engine="mcp_bridge",
+                    input_tokens=0,
+                    output_tokens=0,
+                    cached_tokens=0,
+                    cost_usd=0.0,
+                    latency_ms=latency_ms,
+                    cache_status="MISS",
+                )
+                return {"content": formatted, "cache_status": "MISS"}
+        except Exception as e:
+            print(f"⚠️ Direct MCP chat call failed: {e}. Falling back.")
+
+    # ── STEP 4: Legacy Gemini DB prompt fallback ───────────────────────────
     if gemini_key:
         try:
             ai_reply, usage = call_gemini_llm(raw_msg, db, gemini_key)
             if ai_reply:
                 latency_ms = int((time.time() - t_start) * 1000)
-                # Cache the response for future identical-intent queries
-                ai_audit_service.cache_store(raw_msg, ai_reply, action=action, mcp_tool=mcp_tool)
+                if not is_transactional_or_live:
+                    ai_audit_service.cache_store(raw_msg, ai_reply, action=action, mcp_tool=mcp_tool)
                 ai_audit_service.log_interaction(
                     query=raw_msg,
                     action=action,
@@ -909,12 +1005,12 @@ def chat_endpoint(payload: dict, db: Session = Depends(get_db)):
         except Exception as e:
             print(f"⚠️ Gemini API call failed: {e}. Falling back to smart query engine.")
 
-    # ── STEP 3: Local NLP fallback ────────────────────────────────────────
+    # ── STEP 5: Local NLP fallback ────────────────────────────────────────
     format_style  = detect_format_preference(user_msg)
     response_text = smart_local_query_engine(user_msg, raw_msg, format_style, db)
     latency_ms    = int((time.time() - t_start) * 1000)
-    # Cache NLP responses too
-    ai_audit_service.cache_store(raw_msg, response_text, action=action, mcp_tool=mcp_tool)
+    if not is_transactional_or_live:
+        ai_audit_service.cache_store(raw_msg, response_text, action=action, mcp_tool=mcp_tool)
     ai_audit_service.log_interaction(
         query=raw_msg,
         action=action,
@@ -928,3 +1024,105 @@ def chat_endpoint(payload: dict, db: Session = Depends(get_db)):
         cache_status="MISS",
     )
     return {"content": response_text, "cache_status": "MISS"}
+
+
+def _format_mcp_commerce_response(res: dict) -> str | None:
+    """Format raw JSON returned by MCP Server into readable Markdown for ChatMessage."""
+    if not isinstance(res, dict):
+        return None
+    if res.get("success") is False and res.get("error"):
+        return f"⚠️ **Commerce Bridge Error:** {res['error']}"
+
+    if res.get("invoice_url"):
+        inv_id = res.get("erp_invoice_id")
+        inv_line = f"| **ERP Invoice** | `#{inv_id}` ({res.get('erp_invoice_status', 'unpaid')}) |\n" if inv_id else ""
+        return (
+            f"✅ **Order Ready for Checkout!**\n\n"
+            f"| Detail | Value |\n|---|---|\n"
+            f"| **Draft Order** | `{res.get('draft_order_name') or res.get('draft_order_id')}` |\n"
+            f"| **Total Price** | **${res.get('total_price', '0.00')}** |\n"
+            f"{inv_line}"
+            f"| **Quantity** | {res.get('quantity', 1)} |\n\n"
+            f"👉 [Complete Checkout on Shopify]({res['invoice_url']})"
+        )
+
+    if "cart" in res and isinstance(res["cart"], dict):
+        cart = res["cart"]
+        items = cart.get("items") or []
+        if not items:
+            return "🛒 **Your shopping cart is empty.**"
+        lines = [
+            f"🛒 **Shopping Cart ({cart.get('total_items', 0)} items — Subtotal: ${float(cart.get('subtotal', 0)):,.2f})**\n",
+            "| Item | SKU | Qty | Price | Variant ID |",
+            "|---|---|---|---|---|",
+        ]
+        for it in items:
+            lines.append(
+                f"| **{it.get('name')}** | `{it.get('sku')}` | {it.get('quantity')} | "
+                f"${float(it.get('price', 0)):,.2f} | `{it.get('variant_id')}` |"
+            )
+        lines.append("\nSay **\"checkout my cart\"** to generate your Shopify checkout URL & ERP invoice.")
+        return "\n".join(lines)
+
+    if "matches" in res:
+        matches = res.get("matches") or []
+        if not matches:
+            return "🔍 No matching products found."
+        lines = [
+            f"🎯 **Semantic Product Matches ({len(matches)})** *(via `{res.get('embedding_provider', 'vector')}`)*\n",
+            "| Product | Stock | Price | Variant ID | Score |",
+            "|---|---|---|---|---|",
+        ]
+        for m in matches:
+            lines.append(
+                f"| **{m.get('name')}** | {m.get('stock', 0)} | "
+                f"${float(m.get('price', 0)):,.2f} | `{m.get('variant_id') or 'Sync needed'}` | "
+                f"{m.get('similarity_score')} |"
+            )
+        return "\n".join(lines)
+
+    if "created_invoices_count" in res:
+        return (
+            f"🧾 **Shopify Order Reconciliation Completed**\n\n"
+            f"• **Orders Inspected:** {res.get('orders_inspected', 0)}\n"
+            f"• **New Storefront Invoices Created:** {res.get('created_invoices_count', 0)}\n"
+            f"• **Invoices Marked Paid:** {res.get('marked_paid_count', 0)}\n"
+            f"• **Cancelled / Restored:** {res.get('cancelled_count', 0)}"
+        )
+
+    if "profile" in res and isinstance(res["profile"], dict):
+        prof = res["profile"]
+        addr = prof.get("shipping_address") or {}
+        return (
+            f"👤 **Preconfigured Checkout Profile (`{prof.get('customer_id')}`)**\n\n"
+            f"• **Name:** {prof.get('name', 'Customer')}\n"
+            f"• **Email:** `{prof.get('email')}`\n"
+            f"• **Shipping:** {addr.get('address1', '')}, {addr.get('city', '')}, "
+            f"{addr.get('province', '')} {addr.get('zip', '')} ({addr.get('country', '')})"
+        )
+
+    if "created_count" in res and ("updated_price_count" in res or "updated_count" in res):
+        return (
+            f"🔄 **Catalog Sync Completed**\n\n"
+            f"• **Created:** {res.get('created_count', 0)}\n"
+            f"• **Updated Prices/Records:** {res.get('updated_price_count', res.get('updated_count', 0))}\n"
+            f"• **Updated Stock:** {res.get('updated_stock_count', 0)}\n"
+            f"• **Unchanged:** {res.get('unchanged_count', 0)}"
+        )
+
+    if "products" in res and res.get("action") in ("list_products", "search_products"):
+        prods = res.get("products") or []
+        lines = [
+            f"🛍️ **Shopify Store Catalog ({len(prods)})**\n",
+            "| Title | Stock | SKU | Price |",
+            "|---|---|---|---|",
+        ]
+        for p in prods[:20]:
+            v = (p.get("variants") or [{}])[0]
+            lines.append(
+                f"| **{p.get('title')}** | {p.get('total_inventory', 0)} | "
+                f"`{v.get('sku') or 'N/A'}` | ${v.get('price', '0.00')} |"
+            )
+        return "\n".join(lines)
+
+    return None

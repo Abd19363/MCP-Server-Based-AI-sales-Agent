@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Numeric, String
+from sqlalchemy import BigInteger, DateTime, Numeric, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -31,6 +31,29 @@ class Invoice(Base):
     status: Mapped[str] = mapped_column(
         String(20),
         default="unpaid",
+        nullable=False
+    )
+
+    shopify_draft_order_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+        index=True
+    )
+
+    shopify_order_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+        index=True
+    )
+
+    checkout_url: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True
+    )
+
+    source: Mapped[str] = mapped_column(
+        String(50),
+        default="erp",
         nullable=False
     )
 

@@ -133,6 +133,7 @@ export default function AuditLog() {
 
   const [logs, setLogs]               = useState([]);
   const [loading, setLoading]         = useState(true);
+  const [deletingId, setDeletingId]   = useState(null);
   const [error, setError]             = useState(null);
   const [lastRefresh, setLastRefresh] = useState(null);
 
@@ -157,6 +158,20 @@ export default function AuditLog() {
   }, []);
 
   useEffect(() => { fetchLogs(); }, [fetchLogs]);
+
+  const handleDeleteEntry = async (entryId) => {
+    if (!entryId) return;
+    try {
+      setDeletingId(entryId);
+      setError(null);
+      await apiFetch(`/admin/audit-log/${encodeURIComponent(entryId)}`, { method: "DELETE" });
+      setLogs((prev) => prev.filter((item) => item.entry_id !== entryId));
+    } catch (e) {
+      setError(e.message || "Failed to delete audit log entry.");
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   // Auto-refresh every 30 s
   useEffect(() => {
@@ -370,6 +385,7 @@ export default function AuditLog() {
                       <th className="px-4 py-3 text-right whitespace-nowrap">Tokens (↑in ↓out 💾cached)</th>
                       <th className="px-4 py-3 text-right whitespace-nowrap">Cost (USD)</th>
                       <th className="px-4 py-3 text-right whitespace-nowrap">Latency</th>
+                      <th className="px-4 py-3 text-right whitespace-nowrap">Actions</th>
                     </tr>
                   </thead>
 
@@ -377,7 +393,7 @@ export default function AuditLog() {
                   <tbody className="divide-y divide-zinc-800">
                     {visible.map((log, i) => (
                       <tr
-                        key={i}
+                        key={log.entry_id || i}
                         className="hover:bg-zinc-800/60 transition-colors duration-150"
                       >
                         <td className="px-4 py-3 text-zinc-600 text-xs">{i + 1}</td>
@@ -422,6 +438,18 @@ export default function AuditLog() {
 
                         <td className="px-4 py-3 text-right whitespace-nowrap text-xs">
                           {fmtLatency(log.latency_ms)}
+                        </td>
+
+                        <td className="px-4 py-3 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            disabled={!log.entry_id || deletingId === log.entry_id}
+                            onClick={() => handleDeleteEntry(log.entry_id)}
+                            className="px-2.5 py-1 rounded-lg bg-red-500/15 text-red-400 hover:bg-red-500/25 border border-red-500/25 text-xs font-medium disabled:opacity-50 transition-colors cursor-pointer"
+                            title="Delete audit log entry"
+                          >
+                            {deletingId === log.entry_id ? "Deleting…" : "Delete"}
+                          </button>
                         </td>
                       </tr>
                     ))}

@@ -6,10 +6,6 @@ from app.models.product import Product
 from app.schemas.product import ProductCreate, ProductUpdate
 
 
-# =========================================================
-# CALCULATE SALE PRICE
-# =========================================================
-
 def calculate_sale_price(
     retail_price: Decimal,
     discount: Decimal
@@ -23,10 +19,6 @@ def calculate_sale_price(
 
     return sale_price.quantize(Decimal("0.01"))
 
-
-# =========================================================
-# CREATE PRODUCT
-# =========================================================
 
 def create_product(
     db: Session,
@@ -48,6 +40,11 @@ def create_product(
         discount=product_data.discount,
         sale_price=sale_price,
         supplier_id=product_data.supplier_id,
+        barcode=product_data.barcode,
+        sku=product_data.sku,
+        shopify_product_id=product_data.shopify_product_id,
+        shopify_variant_id=product_data.shopify_variant_id,
+        shopify_inventory_item_id=product_data.shopify_inventory_item_id,
     )
 
     db.add(product)
@@ -56,10 +53,6 @@ def create_product(
 
     return product
 
-
-# =========================================================
-# GET ALL PRODUCTS
-# =========================================================
 
 def get_products(
     db: Session
@@ -71,10 +64,6 @@ def get_products(
         .all()
     )
 
-
-# =========================================================
-# GET ONE PRODUCT
-# =========================================================
 
 def get_product(
     db: Session,
@@ -88,10 +77,6 @@ def get_product(
     )
 
 
-# =========================================================
-# UPDATE PRODUCT
-# =========================================================
-
 def update_product(
     db: Session,
     product: Product,
@@ -102,21 +87,8 @@ def update_product(
         exclude_unset=True
     )
 
-    # -----------------------------------------
-    # Update normal fields
-    # -----------------------------------------
-
     for field, value in update_data.items():
-
-        setattr(
-            product,
-            field,
-            value
-        )
-
-    # -----------------------------------------
-    # Recalculate sale price
-    # -----------------------------------------
+        setattr(product, field, value)
 
     retail_price = product.retail_price
     discount = product.discount
@@ -131,10 +103,6 @@ def update_product(
 
     return product
 
-
-# =========================================================
-# DELETE PRODUCT
-# =========================================================
 
 def delete_product(
     db: Session,

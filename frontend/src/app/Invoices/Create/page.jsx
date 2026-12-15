@@ -1087,6 +1087,8 @@ export default function InvoiceHome() {
                 ================================================== */}
 
                         <div className="
+                    relative
+                    z-30
                     w-full
                     rounded-2xl
                     border
@@ -1191,7 +1193,8 @@ export default function InvoiceHome() {
                                 border-slate-700
                                 rounded-xl
                                 shadow-2xl
-                                overflow-hidden
+                                max-h-64
+                                overflow-y-auto
                             ">
 
                                         {filteredProducts.length > 0 ? (
@@ -1296,6 +1299,8 @@ export default function InvoiceHome() {
                 ================================================== */}
 
                         <div className="
+                    relative
+                    z-10
                     w-full
                     rounded-2xl
                     border

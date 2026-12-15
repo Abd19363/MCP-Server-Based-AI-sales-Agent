@@ -6,3 +6,4 @@ from app.models.product import Product
 from app.models.product_image import ProductImage
 from app.models.invoice import Invoice
 from app.models.invoice_item import InvoiceItem
+from app.models.customer_profile import CustomerProfile

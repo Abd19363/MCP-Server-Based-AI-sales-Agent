@@ -15,15 +15,16 @@ import httpx
 from config import settings
 
 # Semantic concept clusters used by the local dense fallback so conceptual
-# queries (e.g. "muddy mountain music festival", "rain", "keep water cold")
-# project onto shared vector dimensions even without an external embedding API.
+# queries resolve onto shared vector dimensions even without an external embedding API.
 _CONCEPT_CLUSTERS: List[Tuple[str, ...]] = [
     ("waterproof", "water-resistant", "rain", "wet", "muddy", "mud", "goretex", "storm", "weather"),
     ("hiking", "trail", "mountain", "outdoor", "trekking", "festival", "camp", "camping", "adventure"),
     ("boots", "footwear", "shoes", "shoe", "foot", "sole", "boot"),
     ("jacket", "windbreaker", "coat", "outerwear", "windproof", "apparel", "wear", "clothing"),
     ("flask", "bottle", "hydration", "insulated", "thermal", "vacuum", "drink", "water", "container", "hot", "cold"),
-    ("electronics", "tech", "gadget", "audio", "speaker", "clock", "watch", "lamp", "light", "desk"),
+    ("electronics", "tech", "gadget", "audio", "speaker", "clock", "watch", "time", "lamp", "light", "desk", "headlamp"),
+    ("cooling", "fan", "fans", "air", "conditioner", "ac", "summer", "heat", "cool", "breeze", "ventilation"),
+    ("vehicle", "bike", "motorbike", "motorcycle", "honda", "cd70", "ride", "commute", "transport"),
 ]
 
 _EMBEDDING_CACHE: Dict[str, List[float]] = {}
@@ -69,14 +70,12 @@ def local_dense_embedding(text: str, dims: int = _LOCAL_DIMS) -> List[float]:
         idx, sign = _hash_to_index(f"w:{tok}", dims)
         vec[idx] += sign * 1.0
 
-        # Character 3-grams for morphological/partial matching
         if len(tok) >= 3:
             for i in range(len(tok) - 2):
                 gram = tok[i : i + 3]
                 g_idx, g_sign = _hash_to_index(f"g:{gram}", dims)
                 vec[g_idx] += g_sign * 0.35
 
-        # Project onto shared concept dimensions
         for cluster_id, cluster in enumerate(_CONCEPT_CLUSTERS):
             if tok in cluster or any(c in tok for c in cluster if len(c) >= 4):
                 c_idx, c_sign = _hash_to_index(f"concept:{cluster_id}", dims)
@@ -129,4 +128,3 @@ async def embed_text(text: str) -> Tuple[List[float], str]:
     vec = local_dense_embedding(text)
     _EMBEDDING_CACHE[cache_key] = vec
     return vec, "local-dense"
-

@@ -1,4 +1,4 @@
-from sqlalchemy import String, Integer, Numeric, ForeignKey
+from sqlalchemy import BigInteger, String, Integer, Numeric, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -59,9 +59,33 @@ class Product(Base):
         ForeignKey("suppliers.id"),
         nullable=True
     )
+
     barcode: Mapped[str | None] = mapped_column(
-    String(100),
-    nullable=True
+        String(100),
+        nullable=True
+    )
+
+    sku: Mapped[str | None] = mapped_column(
+        String(100),
+        nullable=True,
+        index=True
+    )
+
+    shopify_product_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+        index=True
+    )
+
+    shopify_variant_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+        index=True
+    )
+
+    shopify_inventory_item_id: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True
     )
 
     supplier = relationship(

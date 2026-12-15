@@ -1,12 +1,10 @@
 import os
-import sys
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-# from app.database import Base, engine
 from app import models
-from app.routers import auth, suppliers, products, invoices, chat, admin
+from app.routers import auth, suppliers, products, invoices, chat, admin, commerce
 
 
 def cors_origins():
@@ -31,27 +29,13 @@ app = FastAPI(
     title="Inventory Store API"
 )
 
-
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins(),
-   # allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
-
-# ==========================================
-# DATABASE INITIALIZATION
-# ==========================================
-
-# Always create database tables if they do not exist
-# Base.metadata.create_all(bind=engine)
-
-
-# ==========================================
-# ROUTERS
-# ==========================================
 
 app.include_router(auth.router)
 app.include_router(suppliers.router)
@@ -59,11 +43,11 @@ app.include_router(products.router)
 app.include_router(invoices.router)
 app.include_router(chat.router)
 app.include_router(admin.router)
+app.include_router(commerce.router)
 
 
 @app.get("/")
 def root():
-
     return {
         "message": "Inventory Store API is running"
     }

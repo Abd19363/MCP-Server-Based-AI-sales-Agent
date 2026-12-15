@@ -87,7 +87,7 @@ async def sales_analytics_tool(
                 for item in items:
                     p_name = item.get("product_name") or f"Product #{item.get('product_id', 'Unknown')}"
                     qty = int(item.get("quantity", 0))
-                    total = float(item.get("total_price", 0))
+                    total = float(item.get("subtotal", item.get("total_price", 0)))
 
                     if p_name not in product_sales:
                         product_sales[p_name] = {

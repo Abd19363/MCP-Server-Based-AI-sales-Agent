@@ -1,61 +1,65 @@
 # backend/app/services/mcp_client.py
-"""MCP client used by the FastAPI backend.
+"""HTTP client used by the ERP FastAPI backend to discover and execute MCP Server tools."""
 
-The client discovers available tools on the MCP server and provides a thin async wrapper
-around ``call_tool``.  It is instantiated once at startup and reused for the life of the
-application.
-"""
-
-import json
+import os
 from typing import Any, Dict, List
 
-from mcp import MCPClient, StreamableHTTPTransport
-from pydantic import BaseSettings
+import requests
 
-class Settings(BaseSettings):
-    mcp_server_url: str = "http://127.0.0.1:8001/mcp"
 
-    class Config:
-        env_file = ".env"
-        env_file_encoding = "utf-8"
+def _mcp_base_url() -> str:
+    raw = (os.getenv("MCP_SERVER_URL") or os.getenv("MCP_SERVICE_URL") or "http://127.0.0.1:8001/mcp").strip()
+    if raw.endswith("/mcp"):
+        return raw[:-4].rstrip("/")
+    return raw.rstrip("/")
 
-settings = Settings()
 
 class MCPClientWrapper:
-    """Singleton wrapper around the official MCP client.
-
-    The wrapper lazily creates the underlying ``MCPClient`` the first time it is
-    accessed.  All public methods are async so they can be used directly in FastAPI
-    path operations.
-    """
-
-    _client: MCPClient | None = None
+    """Thread-safe HTTP bridge from ERP backend to MCP Server tool routes."""
 
     @classmethod
-    async def _ensure_client(cls) -> MCPClient:
-        if cls._client is None:
-            transport = StreamableHTTPTransport(base_url=settings.mcp_server_url)
-            cls._client = MCPClient(transport=transport)
-            await cls._client.open()
-        return cls._client
+    def is_available(cls, timeout: float = 1.5) -> bool:
+        try:
+            resp = requests.get(f"{_mcp_base_url()}/health", timeout=timeout)
+            return resp.status_code == 200
+        except Exception:
+            return False
+
+    @classmethod
+    def list_tools_sync(cls, timeout: float = 5.0) -> List[Dict[str, Any]]:
+        resp = requests.get(f"{_mcp_base_url()}/api/tools", timeout=timeout)
+        resp.raise_for_status()
+        return resp.json().get("tools", [])
+
+    @classmethod
+    def call_tool_sync(
+        cls,
+        name: str,
+        arguments: Dict[str, Any] | None = None,
+        timeout: float = 25.0,
+    ) -> Dict[str, Any]:
+        resp = requests.post(
+            f"{_mcp_base_url()}/api/tools/{name}",
+            json=arguments or {},
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        return resp.json()
+
+    @classmethod
+    def call_chat_sync(cls, message: str, timeout: float = 25.0) -> Dict[str, Any]:
+        resp = requests.post(
+            f"{_mcp_base_url()}/chat",
+            json={"message": message},
+            timeout=timeout,
+        )
+        resp.raise_for_status()
+        return resp.json()
 
     @classmethod
     async def list_tools(cls) -> List[Dict[str, Any]]:
-        client = await cls._ensure_client()
-        result = await client.run("list_tools", {})
-        raw = json.loads(result.content[0].text)
-        return raw.get("tools", [])
+        return cls.list_tools_sync()
 
     @classmethod
     async def call_tool(cls, name: str, arguments: Dict[str, Any]) -> Dict[str, Any]:
-        client = await cls._ensure_client()
-        result = await client.run(name, arguments)
-        payload = json.loads(result.content[0].text)
-        return payload
-
-    @classmethod
-    async def close(cls) -> None:
-        if cls._client is not None:
-            await cls._client.close()
-            cls._client = None
-
+        return cls.call_tool_sync(name, arguments)

@@ -27,7 +27,7 @@ class Settings(BaseSettings):
     )
     erp_api_key: str = Field(
         default="",
-        description="Authentication key/token for the ERP backend (if required)",
+        description="Service API key (ERP_SERVICE_API_KEY) or JWT token for authenticating with the ERP backend",
     )
 
     # Shopify integration settings (REST Admin API)
@@ -43,9 +43,27 @@ class Settings(BaseSettings):
         default="",
         description="Shopify private app client secret",
     )
+    shopify_access_token: str = Field(
+        default="",
+        description="Optional static Shopify Admin API access token (shpat_...)",
+    )
+    shopify_webhook_secret: str = Field(
+        default="",
+        description="Shopify webhook HMAC secret (defaults to shopify_client_secret if unset)",
+    )
     shopify_api_version: str = Field(
-        default="2023-07",
+        default="2024-04",
         description="Shopify API version to use",
+    )
+
+    # Toggleable background bi-directional sync & reconciliation polling
+    auto_sync_enabled: bool = Field(
+        default=True,
+        description="Enable background polling sync between Shopify and ERP",
+    )
+    auto_sync_interval_seconds: int = Field(
+        default=30,
+        description="Polling interval in seconds when auto_sync_enabled is True",
     )
 
     # Embedding / AI settings (optional)
@@ -92,4 +110,3 @@ class Settings(BaseSettings):
 
 
 settings = Settings()
-

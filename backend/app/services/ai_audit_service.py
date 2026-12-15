@@ -174,6 +174,13 @@ def _init_cache_db() -> sqlite3.Connection:
     if "embedding" not in cols:
         conn.execute("ALTER TABLE query_cache ADD COLUMN embedding BLOB")
 
+    conn.execute("""
+        CREATE TABLE IF NOT EXISTS cache_meta (
+            key   TEXT PRIMARY KEY,
+            value TEXT NOT NULL
+        )
+    """)
+
     conn.commit()
     return conn
 
@@ -208,6 +215,46 @@ def _ensure_vector_index_loaded() -> None:
                     })
         _vector_index = loaded
         _index_loaded = True
+        conn.close()
+    except Exception:
+        pass
+
+
+def invalidate_cache() -> None:
+    """Clear all cached semantic query entries from SQLite and memory."""
+    global _index_loaded, _vector_index
+    try:
+        conn = _init_cache_db()
+        conn.execute("DELETE FROM query_cache")
+        conn.commit()
+        conn.close()
+    except Exception:
+        pass
+    _vector_index = []
+    _index_loaded = True
+
+
+def ensure_fresh_cache(data_version: str) -> None:
+    """Invalidate semantic cache whenever live ERP data state changes."""
+    global _index_loaded, _vector_index
+    try:
+        conn = _init_cache_db()
+        row = conn.execute(
+            "SELECT value FROM cache_meta WHERE key = 'data_version'"
+        ).fetchone()
+        stored_version = row[0] if row else None
+        if stored_version != data_version:
+            conn.execute("DELETE FROM query_cache")
+            conn.execute(
+                """
+                INSERT INTO cache_meta (key, value) VALUES ('data_version', ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (data_version,),
+            )
+            conn.commit()
+            _vector_index = []
+            _index_loaded = True
         conn.close()
     except Exception:
         pass

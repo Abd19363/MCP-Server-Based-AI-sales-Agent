@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -12,6 +13,10 @@ AUDIT_LOG_PATH = os.path.normpath(
 )
 
 
+def _entry_id_for_line(raw_line: str) -> str:
+    return hashlib.sha256(raw_line.strip().encode("utf-8")).hexdigest()[:16]
+
+
 @router.get("/audit-log", response_model=list[dict])
 def get_audit_log(
     action: str | None      = Query(None, description="Filter by action, e.g. INVENTORY_QUERY"),
@@ -24,18 +29,20 @@ def get_audit_log(
     """
     Return MCP Server audit log entries as a JSON list (newest first).
     Admin-only. Supports optional server-side filters.
-
-    Each entry contains:
-      timestamp, query, action, mcp_tool, engine,
-      input_tokens, output_tokens, cached_tokens,
-      cost_usd, latency_ms, cache_status
     """
     if not os.path.exists(AUDIT_LOG_PATH):
         return []
 
     try:
         with open(AUDIT_LOG_PATH, "r", encoding="utf-8") as f:
-            entries = [json.loads(line) for line in f if line.strip()]
+            entries = []
+            for line in f:
+                stripped = line.strip()
+                if not stripped:
+                    continue
+                item = json.loads(stripped)
+                item["entry_id"] = _entry_id_for_line(stripped)
+                entries.append(item)
     except Exception as e:
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
 
@@ -51,3 +58,39 @@ def get_audit_log(
 
     # Newest first, then cap at `limit`
     return list(reversed(entries))[:limit]
+
+
+@router.delete("/audit-log/{entry_id}")
+def delete_audit_log_entry(
+    entry_id: str,
+    current_user: User = Depends(verify_admin_user),
+):
+    """Delete a single audit log entry by its `entry_id`. Admin-only."""
+    if not os.path.exists(AUDIT_LOG_PATH):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Audit log entry not found")
+
+    try:
+        with open(AUDIT_LOG_PATH, "r", encoding="utf-8") as f:
+            lines = [line.strip() for line in f if line.strip()]
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+    remaining = []
+    deleted = False
+    for line in lines:
+        if not deleted and _entry_id_for_line(line) == entry_id:
+            deleted = True
+            continue
+        remaining.append(line)
+
+    if not deleted:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Audit log entry not found")
+
+    try:
+        with open(AUDIT_LOG_PATH, "w", encoding="utf-8") as f:
+            if remaining:
+                f.write("\n".join(remaining) + "\n")
+    except Exception as e:
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+
+    return {"deleted": True, "entry_id": entry_id}

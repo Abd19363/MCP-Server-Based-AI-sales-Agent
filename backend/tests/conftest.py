@@ -46,8 +46,11 @@ from app.database import Base, get_db
 # TEST DATABASE
 # =========================================================
 
+connect_args = {"check_same_thread": False} if TEST_DATABASE_URL.startswith("sqlite") else {}
+
 engine = create_engine(
-    TEST_DATABASE_URL
+    TEST_DATABASE_URL,
+    connect_args=connect_args,
 )
 
 # Replace the application's engine with the test PostgreSQL engine
