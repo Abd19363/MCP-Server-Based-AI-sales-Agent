@@ -73,7 +73,12 @@ async def _fetch_access_token() -> str:
     }
     async with httpx.AsyncClient(timeout=15) as client:
         try:
-            response = await client.post(url, json=payload)
+            response = await client.post(url, 
+            data=payload, 
+            headers={"Content-Type": "application/x-www-form-urlencoded",
+            "Accept": "application/json",
+            },
+        )
         except httpx.RequestError as exc:
             raise RuntimeError(f"Network error while obtaining Shopify token: {exc}") from exc
 
