@@ -1,7 +1,13 @@
 """Customer Relationship Intelligence MCP Tool implementation (Aggregated from Invoices)."""
 
 from typing import Any, Dict, List, Optional
-from mcp.server.mcpserver import MCPServer as FastMCP
+try:
+    from mcp.server.mcpserver import MCPServer as FastMCP
+except ImportError:
+    try:
+        from mcp.server.fastmcp import FastMCP
+    except ImportError:
+        from mcp.server import FastMCP
 
 from services.erp_client import erp_client, ERPClientError
 from tools.schemas import CustomerAction
