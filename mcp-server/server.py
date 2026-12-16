@@ -369,7 +369,10 @@ register_tools(mcp)
 
 def create_app():
     """Build Starlette ASGI app combining MCP Streamable HTTP and background auto-sync."""
-    starlette_app = mcp.streamable_http_app(host=settings.mcp_host)
+    try:
+        starlette_app = mcp.streamable_http_app(host=settings.mcp_host)  # type: ignore[call-arg]
+    except TypeError:
+        starlette_app = mcp.streamable_http_app()
     orig_lifespan = starlette_app.router.lifespan_context
 
     @asynccontextmanager
