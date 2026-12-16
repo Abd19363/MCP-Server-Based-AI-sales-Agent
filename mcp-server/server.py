@@ -8,6 +8,7 @@ endpoints (`/webhooks/shopify`), internal ERP sync hooks, and HTTP tool routes.
 from contextlib import asynccontextmanager
 import json
 import re
+import os
 from typing import Any, Dict
 
 from starlette.requests import Request

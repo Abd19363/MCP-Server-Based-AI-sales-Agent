@@ -12,7 +12,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY . .
 
 # Expose MCP server port (default 8001)
-EXPOSE 8001
+EXPOSE 10000
 
 # Environment variables (can be overridden at runtime)
 ENV MCP_HOST=0.0.0.0
