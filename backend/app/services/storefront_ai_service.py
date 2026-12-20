@@ -4,6 +4,7 @@ Strictly isolated from internal ERP tables, stock quantities, purchase costs,
 suppliers, invoices, analytics, and administrative tools.
 """
 
+import asyncio
 from dataclasses import dataclass
 import json
 import os
@@ -11,7 +12,7 @@ import re
 from typing import Any, Dict, List, Optional
 from urllib.parse import urlparse
 
-import httpx
+import requests
 
 from app.services import gemini_service
 
@@ -63,21 +64,24 @@ async def _get_shopify_access_token(cfg: StorefrontConfig) -> str:
         raise RuntimeError("Shopify storefront credentials are not configured")
 
     url = f"https://{cfg.shop}/admin/oauth/access_token"
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.post(
+    def _post_token():
+        resp = requests.post(
             url,
             data={
                 "grant_type": "client_credentials",
                 "client_id": cfg.client_id,
                 "client_secret": cfg.client_secret,
             },
+            timeout=15.0,
         )
         resp.raise_for_status()
-        data = resp.json()
-        token = (data.get("access_token") or "").strip()
-        if not token:
-            raise RuntimeError("Shopify token response missing access_token")
-        return token
+        return resp.json()
+
+    data = await asyncio.to_thread(_post_token)
+    token = (data.get("access_token") or "").strip()
+    if not token:
+        raise RuntimeError("Shopify token response missing access_token")
+    return token
 
 
 def sanitize_shopify_product(raw_product: Dict[str, Any]) -> Dict[str, Any]:
@@ -139,14 +143,17 @@ async def fetch_public_shopify_products(limit: int = 50) -> List[Dict[str, Any]]
     url = f"https://{cfg.shop}/admin/api/{cfg.api_version}/products.json"
     params = {"status": "active", "limit": min(max(limit, 1), 250)}
 
-    async with httpx.AsyncClient(timeout=20.0) as client:
-        resp = await client.get(
+    def _get_products():
+        resp = requests.get(
             url,
             params=params,
             headers={"X-Shopify-Access-Token": token},
+            timeout=20.0,
         )
         resp.raise_for_status()
-        products = resp.json().get("products") or []
+        return resp.json().get("products") or []
+
+    products = await asyncio.to_thread(_get_products)
 
     return [sanitize_shopify_product(p) for p in products if p.get("title")]
 
