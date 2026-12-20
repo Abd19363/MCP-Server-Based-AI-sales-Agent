@@ -6,7 +6,9 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import desc, asc, func
 
+from app.core.shopify_auth import ShopifySessionPrincipal, get_chat_principal
 from app.database import get_db
+from app.models.user import User
 from app.models.product import Product
 from app.models.invoice import Invoice
 from app.models.supplier import Supplier
@@ -852,7 +854,11 @@ def smart_local_query_engine(user_msg: str, raw_msg: str, format_style: str, db:
 # ======================================================================
 
 @router.post("/chat", response_model=dict)
-def chat_endpoint(payload: dict, db: Session = Depends(get_db)):
+def chat_endpoint(
+    payload: dict,
+    db: Session = Depends(get_db),
+    current_principal: User | ShopifySessionPrincipal = Depends(get_chat_principal),
+):
     """AI Assistant endpoint with semantic cache, Gemini LLM, NLP fallback and full audit logging."""
     raw_msg  = (payload.get("message") or "").strip()
     user_msg = raw_msg.lower()

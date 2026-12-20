@@ -20,6 +20,20 @@ export function htmlApiMisconfigMessage() {
 
 export async function apiFetch(endpoint, options = {}) {
   let accessToken = typeof window !== "undefined" ? localStorage.getItem("accessToken") : null;
+  if (
+    typeof window !== "undefined" &&
+    window.shopify &&
+    typeof window.shopify.idToken === "function"
+  ) {
+    try {
+      const shopifyToken = await window.shopify.idToken();
+      if (shopifyToken) {
+        accessToken = shopifyToken;
+      }
+    } catch {
+      // Fall back to ERP JWT if not in an embedded Shopify session
+    }
+  }
   const formattedEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
   const fullUrl = `${getApiBaseUrl()}${formattedEndpoint}`;
 

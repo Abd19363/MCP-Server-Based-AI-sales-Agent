@@ -28,6 +28,13 @@ export default function RootLayout({ children }) {
       suppressHydrationWarning
     >
       <head>
+        {process.env.NEXT_PUBLIC_SHOPIFY_API_KEY ? (
+          // eslint-disable-next-line @next/next/no-sync-scripts
+          <script
+            src="https://cdn.shopify.com/shopifycloud/app-bridge.js"
+            data-api-key={process.env.NEXT_PUBLIC_SHOPIFY_API_KEY}
+          />
+        ) : null}
         <script
           dangerouslySetInnerHTML={{
             __html: `

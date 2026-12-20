@@ -12,10 +12,40 @@ function backendOrigin() {
   return raw;
 }
 
+function shopifyFrameAncestors() {
+  const rawShop = (
+    process.env.SHOPIFY_SHOP ||
+    process.env.NEXT_PUBLIC_SHOPIFY_SHOP ||
+    ""
+  )
+    .trim()
+    .replace(/^https?:\/\//i, "")
+    .replace(/\/+$/, "");
+
+  const ancestors = rawShop
+    ? `https://${rawShop} https://admin.shopify.com`
+    : "https://admin.shopify.com";
+
+  return `frame-ancestors ${ancestors};`;
+}
+
 const backendUrl = backendOrigin();
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          {
+            key: "Content-Security-Policy",
+            value: shopifyFrameAncestors(),
+          },
+        ],
+      },
+    ];
+  },
   async rewrites() {
     if (!backendUrl) {
       return [];
