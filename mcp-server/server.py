@@ -26,7 +26,7 @@ except ImportError:
         from mcp.server import FastMCP
 
 from services.erp_client import erp_client
-from services.shopify_client import verify_shopify_webhook_hmac
+from services.shopify_client import ShopifyClient, verify_shopify_webhook_hmac
 from services.sync_engine import auto_sync_manager, handle_shopify_webhook
 from tools import (
     register_tools,
@@ -340,6 +340,20 @@ async def internal_erp_event(request: Request) -> Response:
             result = await sync_erp_to_shopify(sync_stock=True)
             return JSONResponse({"success": True, "event": event, "sync_result": result})
         return JSONResponse({"success": True, "event": event, "skipped": "SHOPIFY_SHOP not set"})
+
+    if event == "product.deleted":
+        shopify_product_id = str(payload.get("shopify_product_id") or "").strip()
+        if settings.shopify_shop.strip() and shopify_product_id:
+            try:
+                client = ShopifyClient()
+                try:
+                    await client.delete(f"products/{shopify_product_id}.json")
+                finally:
+                    await client.close()
+                return JSONResponse({"success": True, "event": event, "deleted_shopify_product_id": shopify_product_id})
+            except Exception as exc:
+                return JSONResponse({"success": False, "event": event, "error": str(exc)}, status_code=502)
+        return JSONResponse({"success": True, "event": event, "skipped": "Missing SHOPIFY_SHOP or shopify_product_id"})
 
     return JSONResponse({"success": True, "event": event, "acknowledged": True})
 

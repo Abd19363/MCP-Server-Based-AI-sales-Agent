@@ -47,15 +47,22 @@ def _mcp_base_url() -> str:
     return raw.rstrip("/")
 
 
-def _send_mcp_product_event(event: str, product_id: int) -> None:
+def _send_mcp_product_event(
+    event: str,
+    product_id: int,
+    shopify_product_id: str | None = None,
+) -> None:
     """Best-effort notification to MCP server when an ERP product changes."""
     base = _mcp_base_url()
     if not base:
         return
     try:
+        payload = {"event": event, "product_id": product_id}
+        if shopify_product_id:
+            payload["shopify_product_id"] = str(shopify_product_id)
         requests.post(
             f"{base}/internal/erp-event",
-            json={"event": event, "product_id": product_id},
+            json=payload,
             timeout=3,
         )
     except Exception:
@@ -67,6 +74,7 @@ def _schedule_shopify_sync(
     request: Request,
     event: str,
     product_id: int,
+    shopify_product_id: str | None = None,
 ) -> None:
     """Trigger background ERP -> Shopify sync unless the write came from Shopify sync."""
     if os.getenv("TESTING") == "True":
@@ -75,7 +83,7 @@ def _schedule_shopify_sync(
         return
     if not _mcp_base_url():
         return
-    background_tasks.add_task(_send_mcp_product_event, event, product_id)
+    background_tasks.add_task(_send_mcp_product_event, event, product_id, shopify_product_id)
 
 
 def _build_product_response(db: Session, product) -> dict:
@@ -338,8 +346,15 @@ def delete_product(
             detail="Cannot delete product referenced by existing invoices; set quantity to 0 instead.",
         )
 
+    shopify_product_id = getattr(product, "shopify_product_id", None)
     product_service.delete_product(db, product)
-    _schedule_shopify_sync(background_tasks, request, "product.deleted", product_id)
+    _schedule_shopify_sync(
+        background_tasks,
+        request,
+        "product.deleted",
+        product_id,
+        shopify_product_id=shopify_product_id,
+    )
     return None
 
 
