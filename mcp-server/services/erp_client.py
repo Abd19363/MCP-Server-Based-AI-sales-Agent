@@ -268,6 +268,33 @@ class ERPClient:
         res = await self.delete(f"/products/{product_id}", headers=headers)
         return res if isinstance(res, dict) else {}
 
+    async def upload_product_image_from_url(
+        self,
+        product_id: int,
+        image_url: str,
+    ) -> Optional[Dict[str, Any]]:
+        """Download a public image URL and upload it to ERP product images."""
+        if not image_url:
+            return None
+        try:
+            client = await self._ensure_client()
+            img_resp = await client.get(image_url, timeout=15.0)
+            img_resp.raise_for_status()
+            content_type = img_resp.headers.get("content-type", "image/jpeg").split(";")[0].strip()
+            ext = "png" if "png" in content_type else ("webp" if "webp" in content_type else "jpg")
+            headers = self._auth_headers()
+            headers.pop("Content-Type", None)
+            resp = await client.post(
+                f"{self.base_url}/products/{product_id}/images",
+                headers=headers,
+                files={"file": (f"shopify_{product_id}.{ext}", img_resp.content, content_type)},
+                timeout=20.0,
+            )
+            resp.raise_for_status()
+            return resp.json()
+        except Exception:
+            return None
+
     # --------------------------------------------------------------------------
     # Invoices & Billing
     # --------------------------------------------------------------------------

@@ -60,6 +60,7 @@ def get_products(
 
     return (
         db.query(Product)
+        .filter(Product.is_archived.is_(False))
         .order_by(Product.id)
         .all()
     )
@@ -72,7 +73,7 @@ def get_product(
 
     return (
         db.query(Product)
-        .filter(Product.id == product_id)
+        .filter(Product.id == product_id, Product.is_archived.is_(False))
         .first()
     )
 
@@ -108,6 +109,18 @@ def delete_product(
     db: Session,
     product: Product
 ) -> None:
+    from app.models.invoice_item import InvoiceItem
+
+    has_invoices = (
+        db.query(InvoiceItem)
+        .filter(InvoiceItem.product_id == product.id)
+        .first()
+        is not None
+    )
+    if has_invoices:
+        product.is_archived = True
+        db.commit()
+        return
 
     db.delete(product)
     db.commit()

@@ -367,6 +367,13 @@ async def upsert_shopify_product_to_erp(
             shopify_inventory_item_id=shopify_inv_id,
             sync_origin="shopify",
         )
+        img_src = (
+            (shopify_prod.get("image") or {}).get("src")
+            or ((shopify_prod.get("images") or [{}])[0] or {}).get("src")
+            or ""
+        )
+        if img_src and created_erp.get("id"):
+            await erp_client.upload_product_image_from_url(int(created_erp["id"]), img_src)
         return {
             "outcome": "created",
             "record": {
@@ -433,6 +440,14 @@ async def upsert_shopify_product_to_erp(
         shopify_inventory_item_id=shopify_inv_id,
         sync_origin="shopify",
     )
+    if not existing.get("thumbnail_url"):
+        img_src = (
+            (shopify_prod.get("image") or {}).get("src")
+            or ((shopify_prod.get("images") or [{}])[0] or {}).get("src")
+            or ""
+        )
+        if img_src:
+            await erp_client.upload_product_image_from_url(int(erp_id), img_src)
     return {
         "outcome": "updated",
         "record": {

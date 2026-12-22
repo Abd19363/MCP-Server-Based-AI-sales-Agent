@@ -1,4 +1,4 @@
-from sqlalchemy import BigInteger, String, Integer, Numeric, ForeignKey
+from sqlalchemy import BigInteger, Boolean, String, Integer, Numeric, ForeignKey
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database import Base
@@ -16,6 +16,13 @@ class Product(Base):
     name: Mapped[str] = mapped_column(
         String(150),
         nullable=False
+    )
+
+    is_archived: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        server_default="false",
+        nullable=False,
     )
 
     category: Mapped[str | None] = mapped_column(

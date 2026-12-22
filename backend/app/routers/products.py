@@ -334,18 +334,6 @@ def delete_product(
     if not product:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Product not found")
 
-    has_invoices = (
-        db.query(InvoiceItem)
-        .filter(InvoiceItem.product_id == product_id)
-        .first()
-        is not None
-    )
-    if has_invoices:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail="Cannot delete product referenced by existing invoices; set quantity to 0 instead.",
-        )
-
     shopify_product_id = getattr(product, "shopify_product_id", None)
     product_service.delete_product(db, product)
     _schedule_shopify_sync(
