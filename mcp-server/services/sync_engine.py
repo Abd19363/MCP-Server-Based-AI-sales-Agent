@@ -341,11 +341,24 @@ async def upsert_shopify_product_to_erp(
                     "dry_run": True,
                 },
             }
+        compare_at_raw = first_variant.get("compare_at_price")
+        try:
+            compare_at = float(compare_at_raw) if compare_at_raw not in (None, "") else None
+        except (TypeError, ValueError):
+            compare_at = None
+        if compare_at is not None and compare_at > price and compare_at > 0:
+            retail_price_val = compare_at
+            discount_val = round(((compare_at - price) / compare_at) * 100, 2)
+        else:
+            retail_price_val = price
+            discount_val = 0.0
+
         created_erp = await erp_client.create_product(
             name=title,
             quantity=qty,
-            retail_price=price,
+            retail_price=retail_price_val,
             sale_price=price,
+            discount=discount_val,
             category=category,
             description=desc or None,
             sku=sku or None,
@@ -396,11 +409,23 @@ async def upsert_shopify_product_to_erp(
             },
         }
 
+    compare_at_raw = first_variant.get("compare_at_price")
+    try:
+        compare_at = float(compare_at_raw) if compare_at_raw not in (None, "") else None
+    except (TypeError, ValueError):
+        compare_at = None
+    if compare_at is not None and compare_at > price and compare_at > 0:
+        retail_price_val = compare_at
+        discount_val = round(((compare_at - price) / compare_at) * 100, 2)
+    else:
+        retail_price_val = price
+        discount_val = 0.0
+
     await erp_client.update_product(
         int(erp_id),
-        retail_price=price if price_diff else None,
+        retail_price=retail_price_val if price_diff else None,
         sale_price=price if price_diff else None,
-        discount=0.0 if price_diff else None,
+        discount=discount_val if price_diff else None,
         quantity=qty if qty_diff else None,
         sku=sku or None,
         shopify_product_id=shopify_pid,
